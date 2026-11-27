@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TallerService.Tests/TallerService.Tests.csproj" />
+  <Project Path="TallerService/TallerService.csproj" />
+</Solution>
