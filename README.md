@@ -7,7 +7,7 @@ WhatsApp y respaldo local.
 - **Stack:** ASP.NET Core (.NET 10) + SQLite + React/Vite.
 - **Offline / on-prem:** sin nube, sin cuentas y sin servicios externos.
 - **Dinero:** centavos enteros.
-- **Estado:** 0.4.0, MVP para piloto con licencia y reporte de salud compartidos; sin CFDI, inventario avanzado ni app móvil.
+- **Estado:** 0.4.1, MVP para piloto con licencia y reporte de salud compartidos; sin CFDI, inventario avanzado ni app móvil.
 
 ## Requisitos
 
@@ -78,6 +78,7 @@ Vite sirve en <http://127.0.0.1:5179> y manda `/api` al backend.
 - `datos/health.json` se escribe al arrancar, al respaldar y al importar licencia.
 - Incluye producto, versión, esquema, licencia, último respaldo y avisos.
 - `GET /api/health/report` lo actualiza y devuelve.
+- Publica una copia en `%ProgramData%\SistemaMaestro\health\taller.json` para el panel del dueño.
 - Es el contrato que usará el panel del dueño; no se envía solo.
 
 ## Datos y respaldos

@@ -30,11 +30,14 @@ builder.Services.AddSingleton(new LicenseService(licensePath, licenseStatePath, 
 
 var healthPath = builder.Configuration["Taller:HealthPath"]
     ?? Path.Combine(licenseDirectory, "health.json");
+var healthPublishDirectory = builder.Configuration["Taller:HealthPublishDirectory"]
+    ?? SistemaMaestro.Core.Health.HealthPublisher.DefaultDirectory;
 builder.Services.AddSingleton(provider => new HealthReportService(
     provider.GetRequiredService<Database>(),
     provider.GetRequiredService<LicenseService>(),
     provider.GetRequiredService<BackupService>(),
-    healthPath));
+    healthPath,
+    healthPublishDirectory));
 
 builder.Services.AddSingleton<BackupService>(provider =>
 {

@@ -24,7 +24,12 @@ public sealed class HealthReportServiceTests : IDisposable
             publicKeyPem: string.Empty,
             () => new DateTime(2026, 11, 30, 10, 0, 0));
         _backups = new BackupService(_db, Path.Combine(_directory, "backups"));
-        _health = new HealthReportService(_db, _licenses, _backups, Path.Combine(_directory, "health.json"));
+        _health = new HealthReportService(
+            _db,
+            _licenses,
+            _backups,
+            Path.Combine(_directory, "health.json"),
+            Path.Combine(_directory, "publicado"));
     }
 
     public void Dispose()
@@ -49,6 +54,7 @@ public sealed class HealthReportServiceTests : IDisposable
         Assert.True(report.LastBackup.Verified);
         Assert.Equal("Trial", report.License!.Level);
         Assert.Contains(report.Warnings, w => w.Contains("llave", StringComparison.OrdinalIgnoreCase));
+        Assert.True(File.Exists(Path.Combine(_directory, "publicado", "taller.json")));
     }
 
     [Fact]

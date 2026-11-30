@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-11-30
+
+- Publica `health.json` en `%ProgramData%\SistemaMaestro\health\taller.json` para el panel del dueño.
+- Núcleo actualizado a 0.4.0 (reglas de semáforo y publicación); 36 pruebas.
+
+
 ## 0.4.0 — 2026-11-30
 
 - Reporte `health.json` con producto, versión, esquema, licencia, último respaldo y avisos.

@@ -1,6 +1,6 @@
 # MVP — alcance y reglas
 
-**Versión:** 0.4.0
+**Versión:** 0.4.1
 **Objetivo:** que un taller de celulares/electrónica controle órdenes, anticipos y
 entregas desde el mostrador, sin nube y sin libreta.
 
@@ -57,6 +57,7 @@ Reglas:
 - `health.json` junto a la base con producto, versión, esquema, licencia, último respaldo y avisos.
 - Se escribe al arrancar, al crear respaldo y al importar licencia.
 - `GET /api/health/report` lo regenera y devuelve.
+- Copia publicada en `%ProgramData%\SistemaMaestro\health\taller.json`.
 
 ## Licencia
 
