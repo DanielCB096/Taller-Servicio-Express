@@ -100,4 +100,5 @@ escapado y respaldo íntegro.
 
 - [Alcance y reglas del MVP](docs/mvp.md)
 - [Plan de piloto](docs/piloto.md)
+- [Aprobación de cotización por WhatsApp (propuesta)](docs/whatsapp-aprobacion.md)
 - [Contexto para agentes](AGENTS.md)

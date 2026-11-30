@@ -1,5 +1,13 @@
 # Changelog
 
+## Propuesto — aprobación de cotización por WhatsApp
+
+- Si el total supera el estimado, la orden se bloquea en `esperando_aprobacion`.
+- El cliente aprueba o rechaza; si rechaza, paga solo la cuota de diagnóstico y se devuelve el excedente del anticipo.
+- Sin API de WhatsApp: `wa.me`, registro de envío y evidencia textual.
+- Diseño en `docs/whatsapp-aprobacion.md`.
+
+
 ## 0.1.0 — 2026-11-30
 
 - Backend ASP.NET Core + SQLite con órdenes, clientes, pagos y eventos.
