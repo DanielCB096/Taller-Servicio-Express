@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — 2026-11-30
+
+- Aprobación de cotización por WhatsApp cuando el total supera el estimado.
+- Estados `esperando_aprobacion` y `rechazado`.
+- Versiones de cotización con envío, decisión, canal, fecha, texto y evidencia opcional.
+- Cuota de diagnóstico configurable, impresa en el ticket.
+- Rechazo con total = cuota y devolución del anticipo excedente en tabla `refunds`.
+- Corte neto de devoluciones; bloqueo de reparación sin aprobación y de entrega con saldo.
+- Migración v2 y 27 pruebas.
+
+
 ## Propuesto — aprobación de cotización por WhatsApp
 
 - Si el total supera el estimado, la orden se bloquea en `esperando_aprobacion`.

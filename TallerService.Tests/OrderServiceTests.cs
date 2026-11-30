@@ -43,11 +43,12 @@ public sealed class OrderServiceTests : IDisposable
         long estimate = 120_000,
         long deposit = 0,
         string method = PaymentMethods.Efectivo,
-        string? promised = "2026-12-02")
+        string? promised = "2026-12-02",
+        long fee = 0)
     {
         return _service.CreateOrder(new CreateOrderRequest(
             name, phone, device, "Funda y cargador", issue, estimate, promised,
-            "Luis", deposit, deposit > 0 ? method : null));
+            "Luis", deposit, deposit > 0 ? method : null, fee));
     }
 
     [Fact]
@@ -239,4 +240,185 @@ public sealed class OrderServiceTests : IDisposable
         Assert.Equal(0, _service.GetHealth().ActiveOrders);
         Assert.Equal(0, _service.GetHealth().Customers);
     }
+
+    [Fact]
+    public void SubirTotal_ExigeAprobacion()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        var actualizada = _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 150_000, null, "Luis"));
+
+        Assert.Equal(OrderStatus.EsperandoAprobacion, actualizada.Summary.Status);
+        Assert.NotNull(actualizada.CurrentQuote);
+        Assert.Equal(150_000, actualizada.CurrentQuote!.TotalCents);
+        Assert.Equal(15_000, actualizada.CurrentQuote.DiagnosisFeeCents);
+        Assert.Equal(QuoteDecisions.Pendiente, actualizada.CurrentQuote.Decision);
+
+        Assert.Throws<ValidationException>(() => _service.ChangeStatus(
+            detail.Summary.Id, new ChangeStatusRequest(OrderStatus.EsperandoRefaccion, null)));
+    }
+
+    [Fact]
+    public void AprobarCotizacion_VuelveADiagnosticoYPermiteReparar()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 150_000, null, "Luis"));
+
+        var enviada = _service.MarkQuoteSent(detail.Summary.Id, new QuoteSentRequest("Mensaje de prueba"));
+        Assert.NotNull(enviada.CurrentQuote!.SentAt);
+
+        var aprobada = _service.RegisterDecision(detail.Summary.Id, new DecisionRequest(
+            QuoteDecisions.Aprobada, DecisionChannels.WhatsApp, "Sí, adelante", null, null, "Mostrador", null));
+
+        Assert.Equal(OrderStatus.Diagnostico, aprobada.Summary.Status);
+        Assert.Equal(QuoteDecisions.Aprobada, aprobada.CurrentQuote!.Decision);
+        Assert.Equal("Sí, adelante", aprobada.CurrentQuote.ResponseText);
+
+        var enReparacion = _service.ChangeStatus(detail.Summary.Id,
+            new ChangeStatusRequest(OrderStatus.EsperandoRefaccion, null));
+        Assert.Equal(OrderStatus.EsperandoRefaccion, enReparacion.Summary.Status);
+    }
+
+    [Fact]
+    public void RechazarCotizacion_CobraDiagnosticoYDevuelveExcedente()
+    {
+        var detail = Crear(estimate: 50_000, deposit: 50_000, fee: 10_000);
+        _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 80_000, null, "Luis"));
+
+        var rechazada = _service.RegisterDecision(detail.Summary.Id, new DecisionRequest(
+            QuoteDecisions.Rechazada, DecisionChannels.WhatsApp, "No, mejor no", "2026-11-30T11:00",
+            null, "Mostrador", PaymentMethods.Efectivo));
+
+        Assert.Equal(OrderStatus.Rechazado, rechazada.Summary.Status);
+        Assert.Equal(10_000, rechazada.Summary.TotalCents);
+        Assert.Equal(10_000, rechazada.Summary.PaidCents);
+        Assert.Equal(0, rechazada.Summary.BalanceCents);
+        Assert.Single(rechazada.Refunds);
+        Assert.Equal(40_000, rechazada.Refunds[0].AmountCents);
+
+        var entregada = _service.ChangeStatus(detail.Summary.Id,
+            new ChangeStatusRequest(OrderStatus.Entregado, "Entregado sin reparar"));
+        Assert.Equal(OrderStatus.Entregado, entregada.Summary.Status);
+
+        var corte = _service.GetDailySummary("2026-11-30");
+        Assert.Equal(10_000, corte.CollectedCents);
+    }
+
+    [Fact]
+    public void RechazarConAnticipoMenor_DejaSaldoDeDiagnostico()
+    {
+        var detail = Crear(estimate: 50_000, deposit: 5_000, fee: 15_000);
+        _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 80_000, null, "Luis"));
+        var rechazada = _service.RegisterDecision(detail.Summary.Id, new DecisionRequest(
+            QuoteDecisions.Rechazada, DecisionChannels.Llamada, "No autorizo", null, null, "Mostrador", null));
+
+        Assert.Equal(15_000, rechazada.Summary.TotalCents);
+        Assert.Equal(10_000, rechazada.Summary.BalanceCents);
+        Assert.Empty(rechazada.Refunds);
+        Assert.Throws<ValidationException>(() => _service.ChangeStatus(
+            detail.Summary.Id, new ChangeStatusRequest(OrderStatus.Entregado, null)));
+
+        _service.AddPayment(detail.Summary.Id, new AddPaymentRequest(10_000, PaymentMethods.Efectivo));
+        var entregada = _service.ChangeStatus(detail.Summary.Id,
+            new ChangeStatusRequest(OrderStatus.Entregado, null));
+        Assert.Equal(OrderStatus.Entregado, entregada.Summary.Status);
+    }
+
+    [Fact]
+    public void CambiarTotalDespuesDeAprobar_PideNuevaAprobacion()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 150_000, null, "Luis"));
+        _service.RegisterDecision(detail.Summary.Id, new DecisionRequest(
+            QuoteDecisions.Aprobada, DecisionChannels.Presencial, "Autorizado", null, null, "Mostrador", null));
+
+        var segunda = _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla y batería", 180_000, null, "Luis"));
+
+        Assert.Equal(OrderStatus.EsperandoAprobacion, segunda.Summary.Status);
+        Assert.Equal(2, segunda.CurrentQuote!.Version);
+        Assert.Equal(QuoteDecisions.Pendiente, segunda.CurrentQuote.Decision);
+    }
+
+    [Fact]
+    public void TotalMenorAlEstimado_NoPideAprobacion()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        var actualizada = _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Limpieza", 90_000, null, "Luis"));
+
+        Assert.Equal(OrderStatus.Diagnostico, actualizada.Summary.Status);
+        Assert.Null(actualizada.CurrentQuote);
+
+        var listo = _service.ChangeStatus(detail.Summary.Id, new ChangeStatusRequest(OrderStatus.Listo, null));
+        Assert.Equal(OrderStatus.Listo, listo.Summary.Status);
+    }
+
+    [Fact]
+    public void WhatsAppAprobacion_IncluyeComparativoYCuota()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 150_000, null, "Luis"));
+
+        var mensaje = _service.GetWhatsAppMessage(detail.Summary.Id);
+
+        Assert.Contains("1,500.00", mensaje.Text);
+        Assert.Contains("1,000.00", mensaje.Text);
+        Assert.Contains("150.00", mensaje.Text);
+        Assert.Contains("SÍ", mensaje.Text);
+        Assert.Contains("NO", mensaje.Text);
+    }
+
+    [Fact]
+    public void DecisionSinTexto_Falla()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        _service.UpdateOrder(detail.Summary.Id, new UpdateOrderRequest(
+            "iPhone 13", "Funda", "No enciende", "Cambio de pantalla", 150_000, null, "Luis"));
+
+        Assert.Throws<ValidationException>(() => _service.RegisterDecision(detail.Summary.Id, new DecisionRequest(
+            QuoteDecisions.Aprobada, DecisionChannels.WhatsApp, "", null, null, "Mostrador", null)));
+    }
+
+    [Fact]
+    public void Ticket_MuestraCuotaDeDiagnostico()
+    {
+        var detail = Crear(estimate: 100_000, fee: 15_000);
+        var html = TicketService.Render(detail);
+
+        Assert.Contains("Diagnóstico si rechaza", html);
+        Assert.Contains("$150.00", html);
+        Assert.Contains("Si no autoriza la reparación", html);
+    }
+
+
+    [Fact]
+    public void Esquema_IncluyeCuotaCotizacionesYDevoluciones()
+    {
+        using var connection = _db.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;";
+        var tablas = new List<string>();
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) tablas.Add(reader.GetString(0));
+        }
+        Assert.Contains("quote_versions", tablas);
+        Assert.Contains("refunds", tablas);
+
+        using var columnas = connection.CreateCommand();
+        columnas.CommandText = "PRAGMA table_info(orders);";
+        var nombres = new List<string>();
+        using (var reader = columnas.ExecuteReader())
+        {
+            while (reader.Read()) nombres.Add(reader.GetString(1));
+        }
+        Assert.Contains("diagnosis_fee_cents", nombres);
+    }
+
 }

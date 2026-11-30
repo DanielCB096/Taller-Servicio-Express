@@ -1,7 +1,7 @@
 # Aprobación de cotización por WhatsApp — diseño acordado
 
 **Fecha:** 2026-11-30
-**Estado:** propuesta cerrada con tres IAs; pendiente de aprobación para implementar.
+**Estado:** implementado en 0.2.0; pendiente de validar con talleres.
 **Base:** Taller & Servicio Express 0.1.0.
 **Origen:** caso real: al diagnosticar, la reparación cuesta más que la cotización inicial y el cliente debe decidir si repara o solo paga el diagnóstico.
 

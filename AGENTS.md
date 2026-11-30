@@ -47,14 +47,15 @@ En esta PC el SDK puede estar en `%LOCALAPPDATA%\dotnet10\dotnet.exe`.
 
 1. **Dinero en centavos enteros.** Nunca `double`/`float`.
 2. **Entregar exige saldo cero.**
-3. **Cancelar exige cero pagos** (no hay devolución automática todavía).
+3. **Cancelar exige cero pagos**; el rechazo de cotización sí genera devolución automática del excedente.
 4. **No sobrepagar** ni dejar total por debajo de lo cobrado.
-5. **Una conexión por operación**, SQL parametrizado.
-6. **Escrituras múltiples con `BEGIN IMMEDIATE`** y rollback.
-7. **Migraciones nuevas se agregan**, no se edita la v1 ya publicada.
-8. **No copiar la base con WAL abierto**; usar `BackupDatabase`.
-9. **La app escucha solo en 127.0.0.1.** No exponerla a la red sin auth.
-10. **Sin CFDI, inventario avanzado, WhatsApp API ni app móvil** en el MVP.
+5. **Aprobar exige versión de cotización vigente**; no se repara sin aprobación si el total supera el estimado.
+6. **Una conexión por operación**, SQL parametrizado.
+7. **Escrituras múltiples con `BEGIN IMMEDIATE`** y rollback.
+8. **Migraciones nuevas se agregan**, no se edita la v1 ya publicada.
+9. **No copiar la base con WAL abierto**; usar `BackupDatabase`.
+10. **La app escucha solo en 127.0.0.1.** No exponerla a la red sin auth.
+11. **Sin CFDI, inventario avanzado, WhatsApp API ni app móvil** en el MVP.
 
 ## Antes de cambiar
 
@@ -66,7 +67,7 @@ En esta PC el SDK puede estar en `%LOCALAPPDATA%\dotnet10\dotnet.exe`.
 
 ## Estado
 
-- MVP funcional, 17 pruebas verdes.
+- MVP funcional 0.2.0, 27 pruebas verdes.
 - Pendiente: instalador MSI, licencia, login/roles, retención de respaldos,
   probar en taller real.
 - Skill disponible en `.opencode/skills/preguntar-a-las-ias` para debates

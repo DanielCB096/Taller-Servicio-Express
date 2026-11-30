@@ -47,6 +47,12 @@ public static class ApiEndpoints
         api.MapGet("/orders/{id:long}/whatsapp", (long id, OrderService orders) =>
             Results.Ok(orders.GetWhatsAppMessage(id)));
 
+        api.MapPost("/orders/{id:long}/quote/sent", (long id, QuoteSentRequest request, OrderService orders) =>
+            Results.Ok(orders.MarkQuoteSent(id, request)));
+
+        api.MapPost("/orders/{id:long}/decision", (long id, DecisionRequest request, OrderService orders) =>
+            Results.Ok(orders.RegisterDecision(id, request)));
+
         api.MapGet("/customers", (string? q, OrderService orders) =>
             Results.Ok(orders.SearchCustomers(q)));
 

@@ -1,6 +1,6 @@
 # MVP — alcance y reglas
 
-**Versión:** 0.1.0
+**Versión:** 0.2.0
 **Objetivo:** que un taller de celulares/electrónica controle órdenes, anticipos y
 entregas desde el mostrador, sin nube y sin libreta.
 
@@ -10,27 +10,34 @@ entregas desde el mostrador, sin nube y sin libreta.
 2. Recepción: nombre, WhatsApp, equipo, accesorios, falla y precio estimado.
 3. Se imprime un ticket con folio (`T-000001`).
 4. El equipo avanza por estados; se registran abonos.
-5. Al estar listo, se avisa por WhatsApp con saldo pendiente.
-6. Al entregar, el saldo debe ser cero.
+5. Si el diagnóstico eleva el costo, se pide aprobación por WhatsApp y se registra la respuesta.
+6. Si el cliente rechaza, se cobra solo el diagnóstico y se devuelve el excedente del anticipo.
+7. Al estar listo, se avisa por WhatsApp con saldo pendiente.
+8. Al entregar, el saldo debe ser cero.
 
 ## Estados y transiciones
 
 | Desde | Hacia permitido |
 |---|---|
 | `recibido` | `diagnostico`, `cancelado` |
-| `diagnostico` | `esperando_refaccion`, `listo`, `cancelado` |
+| `diagnostico` | `esperando_refaccion`, `listo`, `cancelado`; pasa a `esperando_aprobacion` si el total supera el estimado |
+| `esperando_aprobacion` | `diagnostico` (aprobada), `rechazado` (rechazada) |
 | `esperando_refaccion` | `diagnostico`, `listo`, `cancelado` |
 | `listo` | `entregado`, `esperando_refaccion`, `cancelado` |
+| `rechazado` | `entregado` (solo con saldo cero) |
 | `entregado` | terminal |
 | `cancelado` | terminal |
 
 Reglas:
 
+- **Reparar exige aprobación vigente** si el total supera el estimado; si no, se
+  bloquea el paso a reparación o listo.
 - **Entregar exige saldo cero.**
-- **Cancelar exige cero pagos registrados.** No hay devolución automática de
-  anticipos en el MVP.
-- Una orden entregada o cancelada no se edita.
+- **Cancelar exige cero pagos registrados.**
+- Una orden entregada, cancelada o rechazada no se edita.
 - El total no puede quedar por debajo de lo ya cobrado.
+- Cambiar el total después de aprobar crea una versión nueva; si sigue superando
+  el estimado, se vuelve a pedir aprobación.
 
 ## Dinero
 
@@ -40,7 +47,10 @@ Reglas:
 - Los pagos no pueden superar el saldo.
 - Tipos de pago: `anticipo`, `abono`, `liquidacion`.
 - Métodos: `efectivo`, `transferencia`, `tarjeta`, `otro`.
-- El corte diario suma pagos por método y muestra el saldo pendiente total.
+- **Cuota de diagnóstico** configurable en recepción; se cobra solo si el cliente
+  rechaza y se absorbe si repara.
+- **Devoluciones** en tabla propia (`refunds`); `pagado neto = pagos − devoluciones`.
+- El corte diario resta devoluciones y muestra el saldo pendiente total.
 
 ## Clientes y folios
 
@@ -56,7 +66,10 @@ Reglas:
 - **Clientes:** historial y saldo pendiente.
 - **Corte:** recibidas, entregadas, cobrado, pendiente y desglose por método.
 - **Ajustes:** ruta de datos, copia manual y última copia.
-- **Detalle:** editar diagnóstico/total, cambiar estado, cobrar, ticket y WhatsApp.
+- **Detalle:** editar diagnóstico/total, pedir aprobación, registrar respuesta,
+  cobrar, devolver, ticket y WhatsApp.
+- **Aprobación pendiente:** comparativo precio anterior/nuevo, cuota de
+  diagnóstico y botones para enviar y registrar la respuesta.
 
 ## API
 
@@ -72,6 +85,8 @@ Reglas:
 | POST | `/api/orders/{id}/payments` | cobrar |
 | GET | `/api/orders/{id}/ticket` | ticket HTML 80 mm |
 | GET | `/api/orders/{id}/whatsapp` | texto y enlace `wa.me` |
+| POST | `/api/orders/{id}/quote/sent` | registrar cotización enviada |
+| POST | `/api/orders/{id}/decision` | aprobar o rechazar cotización |
 | GET | `/api/customers?q=` | clientes |
 | GET | `/api/customers/{id}/orders` | historial |
 | GET | `/api/summary?date=YYYY-MM-DD` | corte |
@@ -84,6 +99,7 @@ Los errores de validación regresan `400 { "error": "..." }`; no encontrado, `40
 - SQLite con WAL, `busy_timeout=5000`, `synchronous=NORMAL` y una conexión por
   operación.
 - Migración v1 crea clientes, órdenes, pagos y eventos.
+- Migración v2 agrega cuota de diagnóstico, versiones de cotización y devoluciones.
 - Escrituras múltiples usan `BEGIN IMMEDIATE` y `ROLLBACK` ante error.
 - El respaldo usa `BackupDatabase` de SQLite, no copia de archivo con WAL abierto.
 - Cada copia se verifica con `PRAGMA integrity_check`.

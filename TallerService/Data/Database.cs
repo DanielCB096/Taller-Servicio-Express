@@ -8,7 +8,7 @@ namespace TallerService.Data;
 /// </summary>
 public sealed class Database
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     public Database(string path)
     {
@@ -136,6 +136,43 @@ public sealed class Database
                         created_at TEXT NOT NULL
                     );
                     CREATE INDEX idx_events_order ON order_events(order_id);
+                    """);
+            }
+
+            if (version < 2)
+            {
+                Exec(connection, "ALTER TABLE orders ADD COLUMN diagnosis_fee_cents INTEGER NOT NULL DEFAULT 0;");
+                Exec(connection, """
+                    CREATE TABLE quote_versions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+                        version INTEGER NOT NULL,
+                        total_cents INTEGER NOT NULL,
+                        diagnosis_fee_cents INTEGER NOT NULL,
+                        diagnosis_text TEXT NOT NULL DEFAULT '',
+                        sent_text TEXT NOT NULL DEFAULT '',
+                        sent_at TEXT NULL,
+                        decision TEXT NOT NULL DEFAULT 'pendiente',
+                        decided_at TEXT NULL,
+                        channel TEXT NULL,
+                        response_text TEXT NOT NULL DEFAULT '',
+                        evidence_path TEXT NULL,
+                        captured_by TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        UNIQUE(order_id, version)
+                    );
+                    CREATE INDEX idx_quote_order ON quote_versions(order_id);
+
+                    CREATE TABLE refunds (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+                        amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+                        method TEXT NOT NULL,
+                        note TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL
+                    );
+                    CREATE INDEX idx_refunds_order ON refunds(order_id);
+                    CREATE INDEX idx_refunds_created ON refunds(created_at);
                     """);
             }
 

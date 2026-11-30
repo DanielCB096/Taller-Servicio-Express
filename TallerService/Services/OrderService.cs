@@ -35,6 +35,12 @@ public sealed class OrderService
             throw new ValidationException("El precio estimado no es válido.");
         }
 
+        var diagnosisFee = request.DiagnosisFeeCents ?? 0;
+        if (diagnosisFee < 0 || diagnosisFee > 100_000_000)
+        {
+            throw new ValidationException("La cuota de diagnóstico no es válida.");
+        }
+
         var deposit = request.DepositCents ?? 0;
         if (deposit < 0 || deposit > request.EstimateCents)
         {
@@ -90,10 +96,11 @@ public sealed class OrderService
             Database.Exec(connection, """
                 INSERT INTO orders
                     (folio, customer_id, device, accessories, issue, diagnosis, status,
-                     estimate_cents, total_cents, promised_date, technician, created_at, updated_at, delivered_at)
+                     estimate_cents, total_cents, diagnosis_fee_cents, promised_date,
+                     technician, created_at, updated_at, delivered_at)
                 VALUES
                     (NULL, @customer, @device, @accessories, @issue, '', @status,
-                     @estimate, @estimate, @promised, @technician, @now, @now, NULL);
+                     @estimate, @estimate, @fee, @promised, @technician, @now, @now, NULL);
                 """, cmd =>
             {
                 cmd.Parameters.AddWithValue("@customer", customerId);
@@ -102,6 +109,7 @@ public sealed class OrderService
                 cmd.Parameters.AddWithValue("@issue", issue);
                 cmd.Parameters.AddWithValue("@status", OrderStatus.Recibido);
                 cmd.Parameters.AddWithValue("@estimate", request.EstimateCents);
+                cmd.Parameters.AddWithValue("@fee", diagnosisFee);
                 cmd.Parameters.AddWithValue("@promised", (object?)promised ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@technician", technician);
                 cmd.Parameters.AddWithValue("@now", nowText);
@@ -201,7 +209,7 @@ public sealed class OrderService
             diagnosis = reader.GetString(2);
         }
 
-        return new OrderDetail(summary, accessories, issue, diagnosis, GetPayments(connection, id), GetEvents(connection, id));
+        return new OrderDetail(summary, accessories, issue, diagnosis, GetPayments(connection, id), GetRefunds(connection, id), GetEvents(connection, id), GetLatestQuote(connection, id));
     }
 
     public OrderDetail UpdateOrder(long id, UpdateOrderRequest request)
@@ -225,19 +233,54 @@ public sealed class OrderService
         try
         {
             var summary = GetSummary(connection, id) ?? throw new NotFoundException("La orden no existe.");
-            if (summary.Status is OrderStatus.Entregado or OrderStatus.Cancelado)
+            if (summary.Status is OrderStatus.Entregado or OrderStatus.Cancelado or OrderStatus.Rechazado)
             {
-                throw new ValidationException("Una orden entregada o cancelada no se puede editar.");
+                throw new ValidationException("Una orden cerrada no se puede editar.");
             }
             if (request.TotalCents < summary.PaidCents)
             {
                 throw new ValidationException("El total no puede ser menor que lo ya cobrado.");
             }
 
+            var latest = GetLatestQuote(connection, id);
+            var requiresApproval = request.TotalCents > summary.EstimateCents;
+            var newStatus = summary.Status;
+            var newVersion = false;
+
+            if (requiresApproval)
+            {
+                if (latest is null || latest.TotalCents != request.TotalCents)
+                {
+                    InsertQuoteVersion(connection, id, request.TotalCents, summary.DiagnosisFeeCents,
+                        diagnosis, Iso(now));
+                    newVersion = true;
+                    newStatus = OrderStatus.EsperandoAprobacion;
+                }
+                else if (latest.Decision == QuoteDecisions.Pendiente)
+                {
+                    newStatus = OrderStatus.EsperandoAprobacion;
+                }
+                else if (latest.Decision == QuoteDecisions.Aprobada)
+                {
+                    newStatus = summary.Status == OrderStatus.EsperandoAprobacion
+                        ? OrderStatus.Diagnostico
+                        : summary.Status;
+                }
+            }
+            else if (summary.Status == OrderStatus.EsperandoAprobacion)
+            {
+                newStatus = OrderStatus.Diagnostico;
+            }
+
+            if (newStatus == OrderStatus.Recibido && !string.IsNullOrWhiteSpace(diagnosis))
+            {
+                newStatus = requiresApproval ? OrderStatus.EsperandoAprobacion : OrderStatus.Diagnostico;
+            }
+
             Database.Exec(connection, """
                 UPDATE orders
                 SET device = @device, accessories = @accessories, issue = @issue,
-                    diagnosis = @diagnosis, total_cents = @total,
+                    diagnosis = @diagnosis, total_cents = @total, status = @status,
                     promised_date = @promised, technician = @technician, updated_at = @now
                 WHERE id = @id;
                 """, cmd =>
@@ -247,6 +290,7 @@ public sealed class OrderService
                 cmd.Parameters.AddWithValue("@issue", issue);
                 cmd.Parameters.AddWithValue("@diagnosis", diagnosis);
                 cmd.Parameters.AddWithValue("@total", request.TotalCents);
+                cmd.Parameters.AddWithValue("@status", newStatus);
                 cmd.Parameters.AddWithValue("@promised", (object?)promised ?? DBNull.Value);
                 cmd.Parameters.AddWithValue("@technician", technician);
                 cmd.Parameters.AddWithValue("@now", Iso(now));
@@ -255,6 +299,16 @@ public sealed class OrderService
 
             InsertEvent(connection, id, "actualizado",
                 $"Total actualizado a {Money.Format(request.TotalCents)}.", Iso(now));
+            if (newVersion)
+            {
+                InsertEvent(connection, id, "cotizacion",
+                    $"Nueva cotización por {Money.Format(request.TotalCents)}; requiere aprobación.",
+                    Iso(now));
+            }
+            if (newStatus == OrderStatus.EsperandoAprobacion && summary.Status != OrderStatus.EsperandoAprobacion)
+            {
+                InsertEvent(connection, id, "aprobacion_pendiente", "Se pidió aprobación al cliente.", Iso(now));
+            }
             Database.Commit(connection);
             return GetOrder(id);
         }
@@ -289,6 +343,13 @@ public sealed class OrderService
             if (!OrderStatus.PuedeTransicionar(summary.Status, target!))
             {
                 throw new ValidationException($"No se puede pasar de {summary.Status} a {target}.");
+            }
+            if (summary.Status == OrderStatus.Diagnostico
+                && target is OrderStatus.EsperandoRefaccion or OrderStatus.Listo
+                && summary.TotalCents > summary.EstimateCents
+                && !TieneAprobacionVigente(connection, id, summary.TotalCents))
+            {
+                throw new ValidationException("Falta la aprobación del cliente para esta cotización.");
             }
             if (target == OrderStatus.Entregado && summary.BalanceCents > 0)
             {
@@ -381,11 +442,14 @@ public sealed class OrderService
                    COUNT(o.id) AS order_count,
                    MAX(o.created_at) AS last_order_at,
                    COALESCE(SUM(CASE WHEN o.status NOT IN ('entregado','cancelado')
-                        THEN o.total_cents - COALESCE(p.paid, 0) ELSE 0 END), 0) AS pending
+                        THEN o.total_cents - (COALESCE(p.paid, 0) - COALESCE(r.refunded, 0))
+                        ELSE 0 END), 0) AS pending
             FROM customers c
             LEFT JOIN orders o ON o.customer_id = c.id
             LEFT JOIN (SELECT order_id, SUM(amount_cents) AS paid FROM payments GROUP BY order_id) p
                    ON p.order_id = o.id
+            LEFT JOIN (SELECT order_id, SUM(amount_cents) AS refunded FROM refunds GROUP BY order_id) r
+                   ON r.order_id = o.id
             WHERE (@term IS NULL OR c.name LIKE @term OR c.phone_digits LIKE @term)
             GROUP BY c.id
             ORDER BY last_order_at DESC
@@ -442,9 +506,14 @@ public sealed class OrderService
         using (var command = connection.CreateCommand())
         {
             command.CommandText = """
-                SELECT method, COALESCE(SUM(amount_cents), 0), COUNT(*)
-                FROM payments
-                WHERE created_at >= @start AND created_at < @end
+                SELECT method, SUM(amount), SUM(cnt)
+                FROM (
+                    SELECT method, amount_cents AS amount, 1 AS cnt
+                    FROM payments WHERE created_at >= @start AND created_at < @end
+                    UNION ALL
+                    SELECT method, -amount_cents AS amount, 1 AS cnt
+                    FROM refunds WHERE created_at >= @start AND created_at < @end
+                )
                 GROUP BY method
                 ORDER BY method;
                 """;
@@ -457,10 +526,12 @@ public sealed class OrderService
         }
 
         var pending = Database.ScalarLong(connection, """
-            SELECT COALESCE(SUM(o.total_cents - COALESCE(p.paid, 0)), 0)
+            SELECT COALESCE(SUM(o.total_cents - (COALESCE(p.paid, 0) - COALESCE(r.refunded, 0))), 0)
             FROM orders o
             LEFT JOIN (SELECT order_id, SUM(amount_cents) AS paid FROM payments GROUP BY order_id) p
                    ON p.order_id = o.id
+            LEFT JOIN (SELECT order_id, SUM(amount_cents) AS refunded FROM refunds GROUP BY order_id) r
+                   ON r.order_id = o.id
             WHERE o.status NOT IN ('entregado', 'cancelado');
             """);
 
@@ -498,6 +569,15 @@ public sealed class OrderService
                 $"Hola {order.Summary.CustomerName}, recibimos tu {order.Summary.Device} (folio {order.Summary.Folio}). Te avisamos cuando esté listo.",
             OrderStatus.Diagnostico =>
                 $"Hola {order.Summary.CustomerName}, tu {order.Summary.Device} (folio {order.Summary.Folio}) está en diagnóstico. Te avisamos cuando tengamos el resultado.",
+            OrderStatus.EsperandoAprobacion =>
+                $"Hola {order.Summary.CustomerName}, ya revisamos tu {order.Summary.Device} (folio {order.Summary.Folio}). " +
+                $"Diagnóstico: {(string.IsNullOrWhiteSpace(order.Diagnosis) ? "revisión terminada" : order.Diagnosis)}. " +
+                $"La reparación cuesta {Money.Format(order.Summary.TotalCents)} (antes {Money.Format(order.Summary.EstimateCents)}). " +
+                $"Si no autorizas, se cobra solo el diagnóstico de {Money.Format(order.Summary.DiagnosisFeeCents)}. " +
+                "Responde SÍ para autorizar o NO para rechazar.",
+            OrderStatus.Rechazado =>
+                $"Hola {order.Summary.CustomerName}, tu {order.Summary.Device} (folio {order.Summary.Folio}) está listo para recoger sin reparar. " +
+                $"Saldo por diagnóstico: {Money.Format(order.Summary.BalanceCents > 0 ? order.Summary.BalanceCents : order.Summary.DiagnosisFeeCents)}.",
             OrderStatus.EsperandoRefaccion =>
                 $"Hola {order.Summary.CustomerName}, tu {order.Summary.Device} (folio {order.Summary.Folio}) está esperando una refacción. Te avisamos en cuanto llegue.",
             OrderStatus.Listo when saldo > 0 =>
@@ -514,6 +594,157 @@ public sealed class OrderService
         return new WhatsAppMessage(id, url, mensaje);
     }
 
+    public OrderDetail MarkQuoteSent(long id, QuoteSentRequest request)
+    {
+        var text = Texto(request.Text, "El texto enviado", 2000);
+        var now = _now();
+
+        using var connection = _db.Open();
+        Database.BeginImmediate(connection);
+        try
+        {
+            var summary = GetSummary(connection, id) ?? throw new NotFoundException("La orden no existe.");
+            if (summary.Status != OrderStatus.EsperandoAprobacion)
+            {
+                throw new ValidationException("La orden no está esperando aprobación.");
+            }
+
+            var quote = GetLatestQuote(connection, id)
+                ?? throw new ValidationException("No hay una cotización pendiente.");
+            if (quote.Decision != QuoteDecisions.Pendiente)
+            {
+                throw new ValidationException("La cotización ya tiene una decisión registrada.");
+            }
+
+            Database.Exec(connection, """
+                UPDATE quote_versions SET sent_text = @text, sent_at = @now WHERE id = @id;
+                """, cmd =>
+            {
+                cmd.Parameters.AddWithValue("@text", text);
+                cmd.Parameters.AddWithValue("@now", Iso(now));
+                cmd.Parameters.AddWithValue("@id", quote.Id);
+            });
+            InsertEvent(connection, id, "cotizacion_enviada",
+                $"Cotización v{quote.Version} enviada por WhatsApp.", Iso(now));
+            Database.Commit(connection);
+            return GetOrder(id);
+        }
+        catch
+        {
+            Database.Rollback(connection);
+            throw;
+        }
+    }
+
+    public OrderDetail RegisterDecision(long id, DecisionRequest request)
+    {
+        var decision = request.Decision?.Trim().ToLowerInvariant();
+        if (decision is not (QuoteDecisions.Aprobada or QuoteDecisions.Rechazada))
+        {
+            throw new ValidationException("La decisión debe ser aprobada o rechazada.");
+        }
+
+        var channel = request.Channel?.Trim().ToLowerInvariant();
+        if (!DecisionChannels.EsValido(channel))
+        {
+            throw new ValidationException("El canal de la respuesta no es válido.");
+        }
+
+        var responseText = Texto(request.ResponseText, "La respuesta del cliente", 1000);
+        var evidencePath = Texto(request.EvidencePath, "La referencia de evidencia", 500, requerido: false);
+        var capturedBy = Texto(request.CapturedBy, "Quién capturó", 80, requerido: false);
+        if (string.IsNullOrWhiteSpace(capturedBy)) capturedBy = "Mostrador";
+        var decidedAt = ParseDecisionDate(request.DecidedAt, _now());
+        var now = _now();
+
+        using var connection = _db.Open();
+        Database.BeginImmediate(connection);
+        try
+        {
+            var summary = GetSummary(connection, id) ?? throw new NotFoundException("La orden no existe.");
+            if (summary.Status != OrderStatus.EsperandoAprobacion)
+            {
+                throw new ValidationException("La orden no está esperando aprobación.");
+            }
+
+            var quote = GetLatestQuote(connection, id)
+                ?? throw new ValidationException("No hay una cotización pendiente.");
+            if (quote.Decision != QuoteDecisions.Pendiente)
+            {
+                throw new ValidationException("La cotización ya tiene una decisión registrada.");
+            }
+
+            Database.Exec(connection, """
+                UPDATE quote_versions
+                SET decision = @decision, decided_at = @decided, channel = @channel,
+                    response_text = @response, evidence_path = @evidence, captured_by = @captured
+                WHERE id = @id;
+                """, cmd =>
+            {
+                cmd.Parameters.AddWithValue("@decision", decision);
+                cmd.Parameters.AddWithValue("@decided", decidedAt);
+                cmd.Parameters.AddWithValue("@channel", channel);
+                cmd.Parameters.AddWithValue("@response", responseText);
+                cmd.Parameters.AddWithValue("@evidence", string.IsNullOrWhiteSpace(evidencePath) ? DBNull.Value : evidencePath);
+                cmd.Parameters.AddWithValue("@captured", capturedBy);
+                cmd.Parameters.AddWithValue("@id", quote.Id);
+            });
+
+            if (decision == QuoteDecisions.Aprobada)
+            {
+                Database.Exec(connection, """
+                    UPDATE orders SET status = @status, updated_at = @now WHERE id = @id;
+                    """, cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@status", OrderStatus.Diagnostico);
+                    cmd.Parameters.AddWithValue("@now", Iso(now));
+                    cmd.Parameters.AddWithValue("@id", id);
+                });
+                InsertEvent(connection, id, "cotizacion_aprobada",
+                    $"Cliente aprobó {Money.Format(quote.TotalCents)} por {channel}.", Iso(now));
+            }
+            else
+            {
+                var fee = summary.DiagnosisFeeCents;
+                var refund = Math.Max(0, summary.PaidCents - fee);
+                var refundMethod = request.RefundMethod?.Trim().ToLowerInvariant();
+                if (refund > 0 && !PaymentMethods.EsValido(refundMethod))
+                {
+                    throw new ValidationException("El método de la devolución no es válido.");
+                }
+
+                Database.Exec(connection, """
+                    UPDATE orders SET total_cents = @total, status = @status, updated_at = @now WHERE id = @id;
+                    """, cmd =>
+                {
+                    cmd.Parameters.AddWithValue("@total", fee);
+                    cmd.Parameters.AddWithValue("@status", OrderStatus.Rechazado);
+                    cmd.Parameters.AddWithValue("@now", Iso(now));
+                    cmd.Parameters.AddWithValue("@id", id);
+                });
+
+                if (refund > 0)
+                {
+                    InsertRefund(connection, id, refund, refundMethod!, "Devolución por rechazo de cotización.", Iso(now));
+                }
+
+                InsertEvent(connection, id, "cotizacion_rechazada",
+                    refund > 0
+                        ? $"Cliente rechazó. Se cobra diagnóstico de {Money.Format(fee)} y se devuelven {Money.Format(refund)}."
+                        : $"Cliente rechazó. Se cobra diagnóstico de {Money.Format(fee)}.",
+                    Iso(now));
+            }
+
+            Database.Commit(connection);
+            return GetOrder(id);
+        }
+        catch
+        {
+            Database.Rollback(connection);
+            throw;
+        }
+    }
+
     public HealthInfo GetHealth()
     {
         using var connection = _db.Open();
@@ -524,16 +755,131 @@ public sealed class OrderService
         return new HealthInfo(version, _db.Path, active, customers, null);
     }
 
+    private static IReadOnlyList<RefundRow> GetRefunds(SqliteConnection connection, long id)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, amount_cents, method, note, created_at
+            FROM refunds WHERE order_id = @id ORDER BY created_at, id;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        var result = new List<RefundRow>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new RefundRow(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3), reader.GetString(4)));
+        }
+        return result;
+    }
+
+    private static QuoteRow? GetLatestQuote(SqliteConnection connection, long id)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, version, total_cents, diagnosis_fee_cents, diagnosis_text,
+                   sent_text, sent_at, decision, decided_at, channel, response_text,
+                   evidence_path, captured_by, created_at
+            FROM quote_versions WHERE order_id = @id ORDER BY version DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("@id", id);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        return new QuoteRow(
+            reader.GetInt64(0),
+            reader.GetInt32(1),
+            reader.GetInt64(2),
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6),
+            reader.GetString(7),
+            reader.IsDBNull(8) ? null : reader.GetString(8),
+            reader.IsDBNull(9) ? null : reader.GetString(9),
+            reader.GetString(10),
+            reader.IsDBNull(11) ? null : reader.GetString(11),
+            reader.GetString(12),
+            reader.GetString(13));
+    }
+
+    private static void InsertQuoteVersion(
+        SqliteConnection connection, long orderId, long total, long fee, string diagnosis, string now)
+    {
+        var version = Database.ScalarInt(connection,
+            "SELECT COALESCE(MAX(version), 0) + 1 FROM quote_versions WHERE order_id = @id;",
+            cmd => cmd.Parameters.AddWithValue("@id", orderId));
+        Database.Exec(connection, """
+            INSERT INTO quote_versions
+                (order_id, version, total_cents, diagnosis_fee_cents, diagnosis_text,
+                 sent_text, sent_at, decision, decided_at, channel, response_text,
+                 evidence_path, captured_by, created_at)
+            VALUES
+                (@order, @version, @total, @fee, @diagnosis,
+                 '', NULL, @decision, NULL, NULL, '', NULL, '', @now);
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@order", orderId);
+            cmd.Parameters.AddWithValue("@version", version);
+            cmd.Parameters.AddWithValue("@total", total);
+            cmd.Parameters.AddWithValue("@fee", fee);
+            cmd.Parameters.AddWithValue("@diagnosis", diagnosis);
+            cmd.Parameters.AddWithValue("@decision", QuoteDecisions.Pendiente);
+            cmd.Parameters.AddWithValue("@now", now);
+        });
+    }
+
+    private static void InsertRefund(
+        SqliteConnection connection, long orderId, long amount, string method, string note, string now)
+    {
+        Database.Exec(connection, """
+            INSERT INTO refunds (order_id, amount_cents, method, note, created_at)
+            VALUES (@order, @amount, @method, @note, @now);
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@order", orderId);
+            cmd.Parameters.AddWithValue("@amount", amount);
+            cmd.Parameters.AddWithValue("@method", method);
+            cmd.Parameters.AddWithValue("@note", note);
+            cmd.Parameters.AddWithValue("@now", now);
+        });
+    }
+
+    private static bool TieneAprobacionVigente(SqliteConnection connection, long orderId, long total)
+    {
+        var count = Database.ScalarInt(connection, """
+            SELECT COUNT(*) FROM quote_versions
+            WHERE order_id = @id AND total_cents = @total AND decision = @decision;
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("@id", orderId);
+            cmd.Parameters.AddWithValue("@total", total);
+            cmd.Parameters.AddWithValue("@decision", QuoteDecisions.Aprobada);
+        });
+        return count > 0;
+    }
+
+    private static string ParseDecisionDate(string? value, DateTime now)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return Iso(now);
+        if (!DateTime.TryParse(value.Trim(), CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsed))
+        {
+            throw new ValidationException("La fecha de la respuesta no es válida.");
+        }
+        return Iso(parsed);
+    }
+
     private const string SummarySelect = """
         SELECT o.id, o.folio, o.status, c.name, c.phone, o.device,
-               o.estimate_cents, o.total_cents,
-               COALESCE(p.paid, 0) AS paid_cents,
-               o.total_cents - COALESCE(p.paid, 0) AS balance_cents,
+               o.estimate_cents, o.total_cents, o.diagnosis_fee_cents,
+               COALESCE(p.paid, 0) - COALESCE(r.refunded, 0) AS paid_cents,
+               o.total_cents - (COALESCE(p.paid, 0) - COALESCE(r.refunded, 0)) AS balance_cents,
                o.promised_date, o.technician, o.created_at, o.updated_at, o.delivered_at
         FROM orders o
         JOIN customers c ON c.id = o.customer_id
         LEFT JOIN (SELECT order_id, SUM(amount_cents) AS paid FROM payments GROUP BY order_id) p
                ON p.order_id = o.id
+        LEFT JOIN (SELECT order_id, SUM(amount_cents) AS refunded FROM refunds GROUP BY order_id) r
+               ON r.order_id = o.id
         """;
 
     private static IReadOnlyList<OrderSummary> ReadSummaries(SqliteCommand command)
@@ -558,11 +904,12 @@ public sealed class OrderService
         reader.GetInt64(7),
         reader.GetInt64(8),
         reader.GetInt64(9),
-        reader.IsDBNull(10) ? null : reader.GetString(10),
-        reader.GetString(11),
+        reader.GetInt64(10),
+        reader.IsDBNull(11) ? null : reader.GetString(11),
         reader.GetString(12),
         reader.GetString(13),
-        reader.IsDBNull(14) ? null : reader.GetString(14));
+        reader.GetString(14),
+        reader.IsDBNull(15) ? null : reader.GetString(15));
 
     private static OrderSummary? GetSummary(SqliteConnection connection, long id)
     {

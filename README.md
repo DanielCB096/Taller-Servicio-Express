@@ -76,7 +76,7 @@ Vite sirve en <http://127.0.0.1:5179> y manda `/api` al backend.
 dotnet test TallerService.slnx -c Release
 ```
 
-17 pruebas cubren folios, clientes, anticipos, transiciones, entrega con saldo,
+27 pruebas cubren folios, clientes, anticipos, transiciones, entrega con saldo,
 sobrepago, cancelación con pagos, resumen diario, búsqueda, WhatsApp, ticket
 escapado y respaldo íntegro.
 
@@ -87,6 +87,7 @@ escapado y respaldo íntegro.
 3. Anticipos, abonos y liquidación con corte del día.
 4. Aviso por WhatsApp con enlace `wa.me` (sin API de Meta).
 5. Historial por cliente/equipo y respaldo local.
+6. **Aprobación de cotización:** si el diagnóstico sube el costo, se pide aprobación por WhatsApp; si rechaza, paga solo el diagnóstico y se devuelve el excedente.
 
 ## Límites conocidos
 

@@ -4,7 +4,9 @@ const ESTADOS = [
   { id: 'recibido', label: 'Recibido', color: '#1976d2' },
   { id: 'diagnostico', label: 'Diagnóstico', color: '#7b1fa2' },
   { id: 'esperando_refaccion', label: 'Esperando refacción', color: '#f57c00' },
+  { id: 'esperando_aprobacion', label: 'Esperando aprobación', color: '#b54708' },
   { id: 'listo', label: 'Listo', color: '#2e7d32' },
+  { id: 'rechazado', label: 'Rechazado', color: '#b42318' },
   { id: 'entregado', label: 'Entregado', color: '#616161' },
 ];
 
@@ -12,7 +14,9 @@ const SIGUIENTES = {
   recibido: ['diagnostico'],
   diagnostico: ['esperando_refaccion', 'listo'],
   esperando_refaccion: ['diagnostico', 'listo'],
+  esperando_aprobacion: [],
   listo: ['entregado', 'esperando_refaccion'],
+  rechazado: ['entregado'],
   entregado: [],
   cancelado: [],
 };
@@ -80,6 +84,12 @@ function fechaCorta(valor) {
   return new Date(y, m - 1, d).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
 }
 
+function fechaLocalInput() {
+  const d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
 function fechaHora(valor) {
   if (!valor) return '';
   const d = new Date(valor);
@@ -90,6 +100,21 @@ function fechaHora(valor) {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function etiquetaEvento(tipo) {
+  const etiquetas = {
+    recibido: 'Recibido',
+    actualizado: 'Actualizado',
+    estado: 'Estado',
+    pago: 'Pago',
+    cotizacion: 'Cotización',
+    aprobacion_pendiente: 'Aprobación pendiente',
+    cotizacion_enviada: 'Cotización enviada',
+    cotizacion_aprobada: 'Cotización aprobada',
+    cotizacion_rechazada: 'Cotización rechazada',
+  };
+  return etiquetas[tipo] || tipo;
 }
 
 function estadoInfo(id) {
@@ -570,6 +595,7 @@ function OrdenDetalle({ detalle, onClose, onCambio, onAviso }) {
     technician: o.technician || '',
   });
   const [pago, setPago] = useState({ monto: '', metodo: 'efectivo' });
+  const [decisionOpen, setDecisionOpen] = useState(false);
   const [error, setError] = useState('');
   const [ocupado, setOcupado] = useState(false);
 
@@ -608,7 +634,9 @@ function OrdenDetalle({ detalle, onClose, onCambio, onAviso }) {
         }),
       });
       onCambio(actualizado);
-      onAviso('Orden actualizada');
+      onAviso(actualizado.summary.status === 'esperando_aprobacion'
+        ? 'Se requiere aprobación del cliente'
+        : 'Orden actualizada');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -662,6 +690,13 @@ function OrdenDetalle({ detalle, onClose, onCambio, onAviso }) {
     const ventana = window.open('', '_blank');
     try {
       const data = await api(`/orders/${o.id}/whatsapp`);
+      if (o.status === 'esperando_aprobacion') {
+        const actualizado = await api(`/orders/${o.id}/quote/sent`, {
+          method: 'POST',
+          body: JSON.stringify({ text: data.text }),
+        });
+        onCambio(actualizado);
+      }
       if (ventana) ventana.location.href = data.url;
       else window.location.href = data.url;
     } catch (err) {
@@ -687,12 +722,51 @@ function OrdenDetalle({ detalle, onClose, onCambio, onAviso }) {
           <div><span className="muted">Total</span><strong>{dinero(o.totalCents)}</strong></div>
           <div><span className="muted">Pagado</span><strong>{dinero(o.paidCents)}</strong></div>
           <div><span className="muted">Saldo</span><strong className={o.balanceCents > 0 ? 'balance' : ''}>{dinero(o.balanceCents)}</strong></div>
+          <div><span className="muted">Cuota diagnóstico</span><strong>{dinero(o.diagnosisFeeCents)}</strong></div>
         </div>
 
         <div className="actions-row">
-          <button type="button" className="btn" onClick={whatsapp}>Avisar por WhatsApp</button>
+          <button type="button" className="btn" onClick={whatsapp}>
+            {o.status === 'esperando_aprobacion' ? 'Enviar cotización por WhatsApp' : 'Avisar por WhatsApp'}
+          </button>
           <a className="btn" href={`/api/orders/${o.id}/ticket`} target="_blank" rel="noreferrer">Ticket</a>
         </div>
+
+        {o.status === 'esperando_aprobacion' && detalle.currentQuote && (
+          <section className="approval">
+            <div className="approval-head">
+              <h3>Aprobación pendiente</h3>
+              <span className="pill">v{detalle.currentQuote.version}</span>
+            </div>
+            <p>
+              Antes <strong>{dinero(o.estimateCents)}</strong> → ahora <strong>{dinero(o.totalCents)}</strong>
+            </p>
+            <p className="muted">
+              Si el cliente rechaza, se cobra solo el diagnóstico de {dinero(o.diagnosisFeeCents)}.
+            </p>
+            {detalle.currentQuote.sentAt && (
+              <p className="muted small">Enviada: {fechaHora(detalle.currentQuote.sentAt)}</p>
+            )}
+            <div className="actions-row">
+              <button type="button" className="btn primary" onClick={() => setDecisionOpen(true)} disabled={ocupado}>
+                Registrar respuesta
+              </button>
+            </div>
+          </section>
+        )}
+
+        {detalle.currentQuote && o.status !== 'esperando_aprobacion' && (
+          <p className="muted small">
+            Cotización v{detalle.currentQuote.version}: {detalle.currentQuote.decision} · {dinero(detalle.currentQuote.totalCents)}
+            {detalle.currentQuote.decidedAt ? ` · ${fechaHora(detalle.currentQuote.decidedAt)}` : ''}
+          </p>
+        )}
+
+        {o.status === 'rechazado' && (
+          <p className="notice">
+            El cliente rechazó la reparación. Se cobra solo el diagnóstico de {dinero(o.diagnosisFeeCents)}.
+          </p>
+        )}
 
         <div className="status-actions">
           {SIGUIENTES[o.status]?.map((status) => (
@@ -744,6 +818,20 @@ function OrdenDetalle({ detalle, onClose, onCambio, onAviso }) {
           </ul>
         )}
 
+        {detalle.refunds?.length > 0 && (
+          <>
+            <h3>Devoluciones</h3>
+            <ul className="simple-list">
+              {detalle.refunds.map((r) => (
+                <li key={r.id}>
+                  <span>devolución · {r.method} <small>{fechaHora(r.createdAt)}</small></span>
+                  <strong>−{dinero(r.amountCents)}</strong>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+
         {o.status !== 'entregado' && o.status !== 'cancelado' && o.balanceCents > 0 && (
           <form className="pay-form" onSubmit={cobrar}>
             <label className="field"><span>Monto</span>
@@ -759,16 +847,149 @@ function OrdenDetalle({ detalle, onClose, onCambio, onAviso }) {
           </form>
         )}
 
+        {decisionOpen && (
+          <DecisionModal
+            detalle={detalle}
+            onClose={() => setDecisionOpen(false)}
+            onDone={(actualizado) => {
+              setDecisionOpen(false);
+              onCambio(actualizado);
+            }}
+          />
+        )}
+
         <h3>Historial</h3>
         <ul className="timeline">
           {detalle.events.map((e) => (
             <li key={e.id}>
-              <strong>{e.type}</strong> <span>{e.detail}</span>
+              <strong>{etiquetaEvento(e.type)}</strong> <span>{e.detail}</span>
               <small>{fechaHora(e.createdAt)}</small>
             </li>
           ))}
         </ul>
       </aside>
+    </div>
+  );
+}
+
+function DecisionModal({ detalle, onClose, onDone }) {
+  const o = detalle.summary;
+  const [decision, setDecision] = useState('aprobada');
+  const [channel, setChannel] = useState('whatsapp');
+  const [responseText, setResponseText] = useState('');
+  const [decidedAt, setDecidedAt] = useState(fechaLocalInput());
+  const [capturedBy, setCapturedBy] = useState('Mostrador');
+  const [evidencePath, setEvidencePath] = useState('');
+  const [refundMethod, setRefundMethod] = useState('efectivo');
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  async function enviar(event) {
+    event.preventDefault();
+    setError('');
+    if (!responseText.trim()) {
+      setError('Escribe la respuesta del cliente.');
+      return;
+    }
+    setOcupado(true);
+    try {
+      const actualizado = await api(`/orders/${o.id}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          channel,
+          responseText,
+          decidedAt,
+          evidencePath,
+          capturedBy,
+          refundMethod: decision === 'rechazada' ? refundMethod : null,
+        }),
+      });
+      onDone(actualizado);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const total = detalle.currentQuote?.totalCents ?? o.totalCents;
+  const diferencia = total - o.estimateCents;
+
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal small" role="dialog" aria-modal="true" aria-labelledby="decision-title">
+        <div className="drawer-head">
+          <h2 id="decision-title">Respuesta del cliente</h2>
+          <button type="button" className="btn ghost" onClick={onClose} aria-label="Cerrar">×</button>
+        </div>
+
+        <p className="muted">
+          {o.folio} · {o.customerName} · cotización {dinero(o.estimateCents)} → {dinero(total)}
+          {diferencia > 0 ? ` (+${dinero(diferencia)})` : ''}
+        </p>
+
+        <form className="form-grid" onSubmit={enviar}>
+          <div className="field full">
+            <span>Decision</span>
+            <div className="decision-toggle" role="group" aria-label="Decisión del cliente">
+              <button type="button" className={decision === 'aprobada' ? 'active' : ''}
+                onClick={() => setDecision('aprobada')}>Aprobó la reparación</button>
+              <button type="button" className={decision === 'rechazada' ? 'active reject' : ''}
+                onClick={() => setDecision('rechazada')}>Rechazó la reparación</button>
+            </div>
+          </div>
+
+          <label className="field"><span>Canal</span>
+            <select value={channel} onChange={(e) => setChannel(e.target.value)}>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="llamada">Llamada</option>
+              <option value="presencial">Presencial</option>
+            </select>
+          </label>
+
+          <label className="field"><span>Fecha y hora de la respuesta</span>
+            <input type="datetime-local" value={decidedAt} onChange={(e) => setDecidedAt(e.target.value)} />
+          </label>
+
+          <label className="field full"><span>Respuesta del cliente *</span>
+            <textarea rows="3" required value={responseText}
+              onChange={(e) => setResponseText(e.target.value)}
+              placeholder="Ej: Sí, adelante / No, mejor no lo reparen" />
+          </label>
+
+          <label className="field"><span>Capturado por</span>
+            <input value={capturedBy} onChange={(e) => setCapturedBy(e.target.value)} />
+          </label>
+
+          <label className="field"><span>Referencia de captura (opcional)</span>
+            <input value={evidencePath} onChange={(e) => setEvidencePath(e.target.value)}
+              placeholder="Ej: captura-whatsapp-ana.png" />
+          </label>
+
+          {decision === 'rechazada' && (
+            <label className="field"><span>Método de devolución si sobra anticipo</span>
+              <select value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}>
+                {METODOS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+          )}
+
+          {decision === 'rechazada' && (
+            <p className="notice full">
+              Al rechazar, el total se ajusta a la cuota de diagnóstico ({dinero(o.diagnosisFeeCents)}).
+              Si el anticipo fue mayor, se registrará una devolución.
+            </p>
+          )}
+
+          {error && <p className="form-error full" role="alert">{error}</p>}
+
+          <div className="field full actions-row">
+            <button type="submit" className="btn primary" disabled={ocupado}>Guardar decisión</button>
+            <button type="button" className="btn" onClick={onClose} disabled={ocupado}>Cancelar</button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
@@ -782,6 +1003,7 @@ function NuevaOrden({ onClose, onCreada }) {
     issue: '',
     estimate: '',
     deposit: '',
+    diagnosisFee: '150',
     depositMethod: 'efectivo',
     promisedDate: '',
     technician: '',
@@ -798,8 +1020,9 @@ function NuevaOrden({ onClose, onCreada }) {
     setError('');
     const estimado = aCentavos(form.estimate);
     const anticipo = aCentavos(form.deposit || '0');
-    if (estimado === null || anticipo === null) {
-      setError('Revisa el precio estimado y el anticipo.');
+    const cuota = aCentavos(form.diagnosisFee || '0');
+    if (estimado === null || anticipo === null || cuota === null) {
+      setError('Revisa el precio estimado, el anticipo y la cuota de diagnóstico.');
       return;
     }
     setOcupado(true);
@@ -817,6 +1040,7 @@ function NuevaOrden({ onClose, onCreada }) {
           technician: form.technician,
           depositCents: anticipo,
           depositMethod: anticipo > 0 ? form.depositMethod : null,
+          diagnosisFeeCents: cuota,
         }),
       });
       onCreada(creada);
@@ -863,6 +1087,11 @@ function NuevaOrden({ onClose, onCreada }) {
           <label className="field"><span>Anticipo (MXN)</span>
             <input inputMode="decimal" value={form.deposit}
               onChange={(e) => set('deposit', e.target.value)} placeholder="0.00" />
+          </label>
+          <label className="field"><span>Cuota de diagnóstico (MXN)</span>
+            <input inputMode="decimal" value={form.diagnosisFee}
+              onChange={(e) => set('diagnosisFee', e.target.value)} placeholder="150.00" />
+            <small className="muted">Se cobra solo si el cliente rechaza la reparación.</small>
           </label>
           <label className="field"><span>Método del anticipo</span>
             <select value={form.depositMethod} onChange={(e) => set('depositMethod', e.target.value)}>

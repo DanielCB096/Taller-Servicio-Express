@@ -67,6 +67,27 @@ Marca cada uno. Si algo falla, anota pasos, esperado, obtenido y una captura.
 - [ ] **Editar total:** cambia el total a un valor menor que lo ya cobrado.
   - Esperado: error.
 
+### Aprobación de cotización
+
+- [ ] **Cuota en recepción:** crea una orden con cuota de diagnóstico de $150.
+  - Esperado: aparece en el ticket: “Si no autoriza la reparación, se cobra únicamente el diagnóstico de $150.00”.
+- [ ] **Subir el total:** en una orden con estimado $1,000, guarda diagnóstico y total $1,500.
+  - Esperado: pasa a **Esperando aprobación** y muestra el comparativo.
+- [ ] **Intento de reparar:** desde Esperando aprobación intenta avanzar a reparación.
+  - Esperado: no hay botón; si se fuerza por API, error “Falta la aprobación del cliente”.
+- [ ] **Enviar cotización:** pulsa **Enviar cotización por WhatsApp**.
+  - Esperado: abre `wa.me` con diagnóstico, precio anterior/nuevo, cuota y “SÍ/NO”; el detalle muestra la fecha de envío.
+- [ ] **Aprobar:** registra respuesta “Sí, adelante” por WhatsApp.
+  - Esperado: vuelve a Diagnóstico, la cotización queda aprobada y ya permite reparar.
+- [ ] **Rechazar con anticipo mayor:** orden con estimado $500, anticipo $500, cuota $100; sube total a $800 y rechaza.
+  - Esperado: total $100, pagado $100, saldo $0, devolución de $400 y estado Rechazado; permite entregar.
+- [ ] **Rechazar con anticipo menor:** anticipo $50, cuota $150.
+  - Esperado: total $150, saldo $100; no permite entregar hasta cobrar.
+- [ ] **Cambiar total después de aprobar:** aprueba $1,500 y luego guarda $1,800.
+  - Esperado: nueva versión y vuelve a Esperando aprobación.
+- [ ] **Devolución en corte:** tras un rechazo con devolución, revisa Corte.
+  - Esperado: lo cobrado es el neto (pagos − devoluciones).
+
 ### Documentos y avisos
 
 - [ ] **Ticket:** abre **Ticket** en el detalle.

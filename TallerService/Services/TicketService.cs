@@ -64,10 +64,12 @@ public static class TicketService
               <div class="block">{{PROMESA}}</div>
               <div class="divider"></div>
               <div class="row total"><span>Total</span><span>{{TOTAL}}</span></div>
+              <div class="row"><span class="label">Diagnóstico si rechaza</span><span>{{CUOTA}}</span></div>
               {{PAGOS}}
               <div class="row saldo"><span>Saldo</span><span>{{SALDO}}</span></div>
               <div class="divider"></div>
               <p class="footer">Conserve este ticket para recoger su equipo.<br>Gracias por su preferencia.</p>
+              <p class="footer">{{LEYENDA_CUOTA}}</p>
             </main>
             <div class="actions">
               <button onclick="window.print()">Imprimir</button>
@@ -109,6 +111,10 @@ public static class TicketService
             .Replace("{{DIAGNOSTICO}}", Html(string.IsNullOrWhiteSpace(detail.Diagnosis) ? "Pendiente" : detail.Diagnosis))
             .Replace("{{PROMESA}}", Html(o.PromisedDate ?? "Sin fecha"))
             .Replace("{{TOTAL}}", Money.Format(o.TotalCents))
+            .Replace("{{CUOTA}}", Money.Format(o.DiagnosisFeeCents))
+            .Replace("{{LEYENDA_CUOTA}}", o.DiagnosisFeeCents > 0
+                ? $"Si no autoriza la reparación, se cobra únicamente el diagnóstico de {Money.Format(o.DiagnosisFeeCents)}."
+                : string.Empty)
             .Replace("{{PAGOS}}", pagos.ToString())
             .Replace("{{SALDO}}", Money.Format(o.BalanceCents));
     }

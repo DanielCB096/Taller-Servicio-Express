@@ -10,7 +10,8 @@ public sealed record CreateOrderRequest(
     string? PromisedDate,
     string? Technician,
     long? DepositCents,
-    string? DepositMethod);
+    string? DepositMethod,
+    long? DiagnosisFeeCents = null);
 
 public sealed record UpdateOrderRequest(
     string? Device,
@@ -34,6 +35,7 @@ public sealed record OrderSummary(
     string Device,
     long EstimateCents,
     long TotalCents,
+    long DiagnosisFeeCents,
     long PaidCents,
     long BalanceCents,
     string? PromisedDate,
@@ -55,13 +57,38 @@ public sealed record EventRow(
     string Detail,
     string CreatedAt);
 
+public sealed record QuoteRow(
+    long Id,
+    int Version,
+    long TotalCents,
+    long DiagnosisFeeCents,
+    string DiagnosisText,
+    string SentText,
+    string? SentAt,
+    string Decision,
+    string? DecidedAt,
+    string? Channel,
+    string ResponseText,
+    string? EvidencePath,
+    string CapturedBy,
+    string CreatedAt);
+
+public sealed record RefundRow(
+    long Id,
+    long AmountCents,
+    string Method,
+    string Note,
+    string CreatedAt);
+
 public sealed record OrderDetail(
     OrderSummary Summary,
     string Accessories,
     string Issue,
     string Diagnosis,
     IReadOnlyList<PaymentRow> Payments,
-    IReadOnlyList<EventRow> Events);
+    IReadOnlyList<RefundRow> Refunds,
+    IReadOnlyList<EventRow> Events,
+    QuoteRow? CurrentQuote);
 
 public sealed record CustomerRow(
     long Id,
@@ -86,5 +113,16 @@ public sealed record DailySummary(
 public sealed record WhatsAppMessage(long OrderId, string Url, string Text);
 
 public sealed record BackupInfo(string Path, long Bytes, string CreatedAt);
+
+public sealed record DecisionRequest(
+    string? Decision,
+    string? Channel,
+    string? ResponseText,
+    string? DecidedAt,
+    string? EvidencePath,
+    string? CapturedBy,
+    string? RefundMethod);
+
+public sealed record QuoteSentRequest(string? Text);
 
 public sealed record HealthInfo(string Version, string DatabasePath, int ActiveOrders, int Customers, BackupInfo? LastBackup);
