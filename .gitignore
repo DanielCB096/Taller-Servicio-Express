@@ -11,6 +11,7 @@ TallerService/wwwroot/
 *.db-shm
 *.db-wal
 backups/
+datos/
 artifacts/
 npm-debug.log*
 *.log

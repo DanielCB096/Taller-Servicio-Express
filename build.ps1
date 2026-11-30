@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Continue"
+﻿$ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 $dotnet = Join-Path $env:LOCALAPPDATA "dotnet10\dotnet.exe"

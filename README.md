@@ -33,6 +33,20 @@ En esta PC, si `dotnet` no está en el PATH:
 & "$env:LOCALAPPDATA\dotnet10\dotnet.exe" run --project TallerService
 ```
 
+## Pruebas manuales
+
+Con la app ya compilada:
+
+```powershell
+.\iniciar.ps1        # arranca y abre el navegador
+.\datos-demo.ps1     # crea 5 órdenes de ejemplo
+.\detener.ps1        # detiene el servidor
+.\reiniciar-datos.ps1
+```
+
+Los datos de prueba quedan en `.\datos` (ignorado por git), no en la carpeta
+del usuario. Guía completa: [docs/pruebas-manuales.md](docs/pruebas-manuales.md).
+
 ### Desarrollo del frontend
 
 Dos terminales:
