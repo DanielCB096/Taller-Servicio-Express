@@ -7,7 +7,7 @@ WhatsApp y respaldo local.
 - **Stack:** ASP.NET Core (.NET 10) + SQLite + React/Vite.
 - **Offline / on-prem:** sin nube, sin cuentas y sin servicios externos.
 - **Dinero:** centavos enteros.
-- **Estado:** 0.3.0, MVP para piloto con licencia compartida; sin CFDI, inventario avanzado ni app móvil.
+- **Estado:** 0.4.0, MVP para piloto con licencia y reporte de salud compartidos; sin CFDI, inventario avanzado ni app móvil.
 
 ## Requisitos
 
@@ -73,6 +73,13 @@ Vite sirve en <http://127.0.0.1:5179> y manda `/api` al backend.
 - La llave privada **no** está en el repositorio; vive en la máquina del proveedor.
 - El núcleo compartido está en el submódulo `third_party/sistema-maestro-core`.
 
+## Reporte de salud
+
+- `datos/health.json` se escribe al arrancar, al respaldar y al importar licencia.
+- Incluye producto, versión, esquema, licencia, último respaldo y avisos.
+- `GET /api/health/report` lo actualiza y devuelve.
+- Es el contrato que usará el panel del dueño; no se envía solo.
+
 ## Datos y respaldos
 
 - Base: `%LOCALAPPDATA%\TallerService\taller.db`.
@@ -87,7 +94,7 @@ Vite sirve en <http://127.0.0.1:5179> y manda `/api` al backend.
 dotnet test TallerService.slnx -c Release
 ```
 
-34 pruebas cubren folios, clientes, anticipos, transiciones, entrega con saldo,
+36 pruebas cubren folios, clientes, anticipos, transiciones, entrega con saldo,
 sobrepago, cancelación con pagos, resumen diario, búsqueda, WhatsApp, ticket
 escapado y respaldo íntegro.
 

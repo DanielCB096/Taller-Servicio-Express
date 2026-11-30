@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-11-30
+
+- Reporte `health.json` con producto, versión, esquema, licencia, último respaldo y avisos.
+- Se escribe al arrancar, al respaldar y al importar licencia; `GET /api/health/report`.
+- Núcleo actualizado a 0.3.0; 36 pruebas.
+
+
 ## 0.3.0 — 2026-11-30
 
 - Integra `SistemaMaestro.Core` como submódulo para licencias offline.

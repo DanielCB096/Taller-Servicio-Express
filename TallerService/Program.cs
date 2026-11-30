@@ -28,6 +28,14 @@ var publicKeyPath = builder.Configuration["Taller:PublicKeyPath"]
 var publicKey = File.Exists(publicKeyPath) ? File.ReadAllText(publicKeyPath) : string.Empty;
 builder.Services.AddSingleton(new LicenseService(licensePath, licenseStatePath, publicKey));
 
+var healthPath = builder.Configuration["Taller:HealthPath"]
+    ?? Path.Combine(licenseDirectory, "health.json");
+builder.Services.AddSingleton(provider => new HealthReportService(
+    provider.GetRequiredService<Database>(),
+    provider.GetRequiredService<LicenseService>(),
+    provider.GetRequiredService<BackupService>(),
+    healthPath));
+
 builder.Services.AddSingleton<BackupService>(provider =>
 {
     var database = provider.GetRequiredService<Database>();
@@ -62,6 +70,15 @@ if (File.Exists(database.Path) && new FileInfo(database.Path).Length > 0)
     {
         logger.LogWarning(ex, "No se pudo crear la copia de arranque.");
     }
+}
+
+try
+{
+    app.Services.GetRequiredService<HealthReportService>().Write();
+}
+catch (Exception ex)
+{
+    logger.LogWarning(ex, "No se pudo escribir el reporte de salud.");
 }
 
 app.UseExceptionHandler(errorApp =>

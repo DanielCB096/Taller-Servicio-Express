@@ -62,12 +62,23 @@ public static class ApiEndpoints
         api.MapGet("/summary", (string? date, OrderService orders) =>
             Results.Ok(orders.GetDailySummary(date)));
 
+        api.MapGet("/health/report", (HealthReportService health) => Results.Ok(health.Write()));
+
         api.MapGet("/license", (LicenseService license) => Results.Ok(license.GetInfo()));
 
-        api.MapPost("/license", (LicenseImportRequest request, LicenseService license) =>
-            Results.Ok(license.Import(request.Content ?? string.Empty)));
+        api.MapPost("/license", (LicenseImportRequest request, LicenseService license, HealthReportService health) =>
+        {
+            var info = license.Import(request.Content ?? string.Empty);
+            health.Write();
+            return Results.Ok(info);
+        });
 
-        api.MapPost("/backup", (BackupService backups) => Results.Ok(backups.Create()));
+        api.MapPost("/backup", (BackupService backups, HealthReportService health) =>
+        {
+            var info = backups.Create();
+            health.Write();
+            return Results.Ok(info);
+        });
 
         api.MapGet("/backup", (BackupService backups) =>
             backups.Latest() is { } info ? Results.Ok(info) : Results.NoContent());

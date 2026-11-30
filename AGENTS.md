@@ -73,7 +73,7 @@ La licencia usa `SistemaMaestro.Core`; no se copia código del núcleo.
 
 ## Estado
 
-- MVP funcional 0.3.0, 34 pruebas verdes y licencia compartida.
+- MVP funcional 0.4.0, 36 pruebas verdes, licencia y reporte de salud compartidos.
 - Pendiente: instalador MSI, licencia, login/roles, retención de respaldos,
   probar en taller real.
 - Skill disponible en `.opencode/skills/preguntar-a-las-ias` para debates

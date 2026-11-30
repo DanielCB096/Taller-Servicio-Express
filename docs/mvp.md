@@ -1,6 +1,6 @@
 # MVP — alcance y reglas
 
-**Versión:** 0.3.0
+**Versión:** 0.4.0
 **Objetivo:** que un taller de celulares/electrónica controle órdenes, anticipos y
 entregas desde el mostrador, sin nube y sin libreta.
 
@@ -51,6 +51,12 @@ Reglas:
   rechaza y se absorbe si repara.
 - **Devoluciones** en tabla propia (`refunds`); `pagado neto = pagos − devoluciones`.
 - El corte diario resta devoluciones y muestra el saldo pendiente total.
+
+## Salud
+
+- `health.json` junto a la base con producto, versión, esquema, licencia, último respaldo y avisos.
+- Se escribe al arrancar, al crear respaldo y al importar licencia.
+- `GET /api/health/report` lo regenera y devuelve.
 
 ## Licencia
 
