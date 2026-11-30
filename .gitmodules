@@ -1,0 +1,3 @@
+[submodule "third_party/sistema-maestro-core"]
+	path = third_party/sistema-maestro-core
+	url = https://github.com/DanielCB096/sistema-maestro-core.git

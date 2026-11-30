@@ -128,6 +128,7 @@ export default function App() {
   const [clientes, setClientes] = useState([]);
   const [resumen, setResumen] = useState(null);
   const [health, setHealth] = useState(null);
+  const [license, setLicense] = useState(null);
   const [fechaCorte, setFechaCorte] = useState(hoyISO());
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('');
@@ -140,6 +141,7 @@ export default function App() {
   useEffect(() => {
     cargarTablero();
     api('/health').then(setHealth).catch(() => {});
+    api('/license').then(setLicense).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -228,6 +230,20 @@ export default function App() {
     } catch {
       /* salud no crítica */
     }
+    try {
+      setLicense(await api('/license'));
+    } catch {
+      /* licencia no crítica */
+    }
+  }
+
+  async function importarLicencia(content) {
+    const info = await api('/license', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    });
+    setLicense(info);
+    setAviso('Licencia importada');
   }
 
   async function abrirOrden(id) {
@@ -277,6 +293,13 @@ export default function App() {
           + Nueva orden
         </button>
       </header>
+
+      {license?.status?.showWarning && (
+        <div className="license-banner" role="status">
+          <span><strong>{license.status.title}:</strong> {license.status.detail}</span>
+          <button type="button" className="btn" onClick={() => cambiarVista('ajustes')}>Ver licencia</button>
+        </div>
+      )}
 
       {error && (
         <div className="banner error" role="alert">
@@ -330,6 +353,8 @@ export default function App() {
         {vista === 'ajustes' && (
           <Ajustes
             health={health}
+            license={license}
+            onImport={importarLicencia}
             onBackup={async () => {
               try {
                 const info = await api('/backup', { method: 'POST' });
@@ -546,17 +571,80 @@ function Corte({ resumen, fecha, setFecha, health, onBackup }) {
   );
 }
 
-function Ajustes({ health, onBackup }) {
+function Ajustes({ health, license, onBackup, onImport }) {
+  const [content, setContent] = useState('');
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const status = license?.status;
+
+  async function importar(event) {
+    event.preventDefault();
+    setError('');
+    if (!content.trim()) {
+      setError('Pega el contenido de la licencia.');
+      return;
+    }
+    setOcupado(true);
+    try {
+      await onImport(content.trim());
+      setContent('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   return (
     <section className="panel">
       <h2>Ajustes</h2>
       <div className="settings-grid">
+        <article className="license-card">
+          <h3>Licencia</h3>
+          {status ? (
+            <>
+              <span className={`pill license-${String(status.level).toLowerCase()}`}>{status.title}</span>
+              <p className="muted">{status.detail}</p>
+              {status.hasLicense && (
+                <p className="muted small">
+                  {status.customer} · {status.licenseId}
+                  {status.supportUntil ? ` · soporte hasta ${status.supportUntil}` : ''}
+                </p>
+              )}
+              <p className="muted small">
+                Archivo: <code>{license.licensePath}</code>
+                {license.licenseFileExists ? '' : ' (sin licencia)'}
+              </p>
+              {!license.publicKeyConfigured && (
+                <p className="notice">No se encontró la llave pública de Taller.</p>
+              )}
+            </>
+          ) : (
+            <p className="muted">Cargando estado de licencia…</p>
+          )}
+
+          <form className="license-form" onSubmit={importar}>
+            <label className="field full">
+              <span>Importar licencia (.sml)</span>
+              <textarea
+                rows="4"
+                value={content}
+                onChange={(e) => setContent(e.target.value)}
+                placeholder="Pega aquí el contenido del archivo de licencia"
+              />
+            </label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <button type="submit" className="btn primary" disabled={ocupado}>Importar licencia</button>
+          </form>
+        </article>
+
         <article>
           <h3>Datos</h3>
           <p className="muted">Base local: <code>{health?.databasePath || '—'}</code></p>
           <p className="muted">Órdenes activas: {health?.activeOrders ?? '—'} · Clientes: {health?.customers ?? '—'}</p>
           <button type="button" className="btn primary" onClick={onBackup}>Crear copia de seguridad</button>
         </article>
+
         <article>
           <h3>Respaldo</h3>
           {health?.lastBackup ? (
@@ -568,10 +656,12 @@ function Ajustes({ health, onBackup }) {
             <p className="muted">Aún no hay copias. Crea una antes del primer día de operación.</p>
           )}
         </article>
+
         <article>
           <h3>Privacidad</h3>
           <p className="muted">Los datos viven en esta computadora. No hay nube ni cuentas. Si se pierde el equipo, solo el respaldo externo recupera la información.</p>
         </article>
+
         <article>
           <h3>Versión</h3>
           <p className="muted">{health?.version || '—'} · MVP de piloto</p>

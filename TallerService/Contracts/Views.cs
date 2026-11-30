@@ -125,4 +125,6 @@ public sealed record DecisionRequest(
 
 public sealed record QuoteSentRequest(string? Text);
 
+public sealed record LicenseImportRequest(string? Content);
+
 public sealed record HealthInfo(string Version, string DatabasePath, int ActiveOrders, int Customers, BackupInfo? LastBackup);

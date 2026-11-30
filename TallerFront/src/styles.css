@@ -519,3 +519,36 @@ code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; font-
 @media (max-width: 900px) {
   .money-row { grid-template-columns: 1fr; }
 }
+
+.license-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 12px 22px 0;
+  padding: 10px 14px;
+  border: 1px solid #f7c98b;
+  border-radius: 10px;
+  background: #fff8ec;
+  color: #7a4f01;
+  font-size: 0.9rem;
+}
+
+.license-banner .btn { min-height: 36px; padding: 4px 12px; }
+
+.license-card { border-color: #b7ddd8 !important; }
+
+.license-card .pill { margin-bottom: 8px; }
+
+.license-licensed { background: #ecfdf3; color: #067647; }
+.license-trial { background: #eff8ff; color: #175cd3; }
+.license-trialexpired,
+.license-supportexpired { background: #fff8ec; color: #b54708; }
+.license-invalid { background: #fef3f2; color: #b42318; }
+
+.license-form { margin-top: 12px; }
+.license-form textarea {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.78rem;
+}

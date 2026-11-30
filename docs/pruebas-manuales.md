@@ -106,6 +106,19 @@ Marca cada uno. Si algo falla, anota pasos, esperado, obtenido y una captura.
 - [ ] **Corte:** abre Corte con la fecha de hoy.
   - Esperado: recibidas, entregadas, cobrado, pendiente y desglose por método coinciden.
 
+### Licencia
+
+- [ ] **Prueba:** abre Ajustes → Licencia.
+  - Esperado: estado “Prueba” con 30 días al primer arranque; no bloquea.
+- [ ] **Importar licencia:** pega el contenido de `datos/licencia-demo.sml` y guarda.
+  - Esperado: “Licencia activa”, cliente y soporte; desaparece el aviso.
+- [ ] **Licencia de otro producto:** intenta importar una licencia de POSale.
+  - Esperado: error y no se guarda.
+- [ ] **Soporte vencido:** importa una licencia con soporte en el pasado.
+  - Esperado: aviso de soporte vencido, pero la app sigue funcionando.
+- [ ] **Licencia inválida:** altera un carácter del archivo e impórtalo.
+  - Esperado: error de firma.
+
 ### Persistencia y respaldo
 
 - [ ] **Cerrar y abrir:** detén con `.\detener.ps1`, vuelve a `.\iniciar.ps1`.

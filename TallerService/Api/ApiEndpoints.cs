@@ -62,6 +62,11 @@ public static class ApiEndpoints
         api.MapGet("/summary", (string? date, OrderService orders) =>
             Results.Ok(orders.GetDailySummary(date)));
 
+        api.MapGet("/license", (LicenseService license) => Results.Ok(license.GetInfo()));
+
+        api.MapPost("/license", (LicenseImportRequest request, LicenseService license) =>
+            Results.Ok(license.Import(request.Content ?? string.Empty)));
+
         api.MapPost("/backup", (BackupService backups) => Results.Ok(backups.Create()));
 
         api.MapGet("/backup", (BackupService backups) =>

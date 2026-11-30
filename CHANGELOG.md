@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30
+
+- Integra `SistemaMaestro.Core` como submódulo para licencias offline.
+- Prueba de 30 días, aviso de soporte y licencia inválida sin bloquear.
+- Ajustes permite pegar una licencia `.sml`; banner cuando hay aviso.
+- Llave pública en `TallerService/licencia-publica.pem`; privada fuera del repo.
+- 34 pruebas y CI con submódulos.
+
+
 ## 0.2.0 — 2026-11-30
 
 - Aprobación de cotización por WhatsApp cuando el total supera el estimado.

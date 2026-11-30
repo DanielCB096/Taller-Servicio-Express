@@ -7,7 +7,7 @@ WhatsApp y respaldo local.
 - **Stack:** ASP.NET Core (.NET 10) + SQLite + React/Vite.
 - **Offline / on-prem:** sin nube, sin cuentas y sin servicios externos.
 - **Dinero:** centavos enteros.
-- **Estado:** MVP funcional para piloto; sin CFDI, inventario avanzado ni app móvil.
+- **Estado:** 0.3.0, MVP para piloto con licencia compartida; sin CFDI, inventario avanzado ni app móvil.
 
 ## Requisitos
 
@@ -17,6 +17,8 @@ WhatsApp y respaldo local.
 ## Arranque rápido
 
 ```powershell
+git clone --recurse-submodules https://github.com/DanielCB096/Taller-Servicio-Express.git
+cd Taller-Servicio-Express
 cd TallerFront
 npm ci
 npm run build
@@ -62,6 +64,15 @@ npm run dev
 
 Vite sirve en <http://127.0.0.1:5179> y manda `/api` al backend.
 
+## Licencia
+
+- Prueba de **30 días** desde el primer arranque; **nunca bloquea**.
+- En **Ajustes → Licencia** se pega el contenido del archivo `.sml`.
+- La licencia es perpetua; el soporte tiene su propia fecha y solo genera aviso.
+- La llave pública vive en `TallerService/licencia-publica.pem`.
+- La llave privada **no** está en el repositorio; vive en la máquina del proveedor.
+- El núcleo compartido está en el submódulo `third_party/sistema-maestro-core`.
+
 ## Datos y respaldos
 
 - Base: `%LOCALAPPDATA%\TallerService\taller.db`.
@@ -76,7 +87,7 @@ Vite sirve en <http://127.0.0.1:5179> y manda `/api` al backend.
 dotnet test TallerService.slnx -c Release
 ```
 
-27 pruebas cubren folios, clientes, anticipos, transiciones, entrega con saldo,
+34 pruebas cubren folios, clientes, anticipos, transiciones, entrega con saldo,
 sobrepago, cancelación con pagos, resumen diario, búsqueda, WhatsApp, ticket
 escapado y respaldo íntegro.
 
@@ -94,7 +105,7 @@ escapado y respaldo íntegro.
 - Un solo usuario/PC; sin roles ni login todavía.
 - Sin sincronización entre dispositivos.
 - Sin CFDI, inventario de refacciones, garantías legales ni app móvil.
-- Sin instalador MSI ni licencia; se resolverá antes de vender.
+- Sin instalador MSI; la licencia ya está integrada solo como aviso.
 - La copia de arranque se acumula; falta política de retención.
 
 ## Documentación

@@ -1,6 +1,6 @@
 # MVP — alcance y reglas
 
-**Versión:** 0.2.0
+**Versión:** 0.3.0
 **Objetivo:** que un taller de celulares/electrónica controle órdenes, anticipos y
 entregas desde el mostrador, sin nube y sin libreta.
 
@@ -51,6 +51,14 @@ Reglas:
   rechaza y se absorbe si repara.
 - **Devoluciones** en tabla propia (`refunds`); `pagado neto = pagos − devoluciones`.
 - El corte diario resta devoluciones y muestra el saldo pendiente total.
+
+## Licencia
+
+- Prueba de 30 días desde el primer arranque; solo avisa, no bloquea.
+- La licencia es perpetual; el soporte tiene fecha y solo genera aviso.
+- El archivo `.sml` se importa pegando su contenido en Ajustes.
+- Compatible con licencias POSale existentes.
+- Llave pública en `TallerService/licencia-publica.pem`; privada fuera del repo.
 
 ## Clientes y folios
 

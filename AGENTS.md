@@ -33,6 +33,12 @@ npm run build
 
 En esta PC el SDK puede estar en `%LOCALAPPDATA%\dotnet10\dotnet.exe`.
 
+## Submódulo
+
+`third_party/sistema-maestro-core` es un submódulo de Git. Clona con
+`--recurse-submodules` o ejecuta `git submodule update --init --recursive`.
+La licencia usa `SistemaMaestro.Core`; no se copia código del núcleo.
+
 ## Estructura
 
 - `TallerService/Data/Database.cs`: conexión, WAL, migración, respaldo.
@@ -67,7 +73,7 @@ En esta PC el SDK puede estar en `%LOCALAPPDATA%\dotnet10\dotnet.exe`.
 
 ## Estado
 
-- MVP funcional 0.2.0, 27 pruebas verdes.
+- MVP funcional 0.3.0, 34 pruebas verdes y licencia compartida.
 - Pendiente: instalador MSI, licencia, login/roles, retención de respaldos,
   probar en taller real.
 - Skill disponible en `.opencode/skills/preguntar-a-las-ias` para debates

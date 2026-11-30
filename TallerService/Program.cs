@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Diagnostics;
 using TallerService.Api;
 using TallerService.Data;
@@ -17,6 +18,16 @@ builder.WebHost.UseUrls(builder.Configuration["Taller:Urls"] ?? "http://127.0.0.
 
 builder.Services.AddSingleton(new Database(databasePath));
 builder.Services.AddSingleton<OrderService>();
+var licenseDirectory = Path.GetDirectoryName(databasePath)!;
+var licensePath = builder.Configuration["Taller:LicensePath"]
+    ?? Path.Combine(licenseDirectory, "licencia.sml");
+var licenseStatePath = builder.Configuration["Taller:LicenseStatePath"]
+    ?? Path.Combine(licenseDirectory, "licencia-estado.json");
+var publicKeyPath = builder.Configuration["Taller:PublicKeyPath"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, "licencia-publica.pem");
+var publicKey = File.Exists(publicKeyPath) ? File.ReadAllText(publicKeyPath) : string.Empty;
+builder.Services.AddSingleton(new LicenseService(licensePath, licenseStatePath, publicKey));
+
 builder.Services.AddSingleton<BackupService>(provider =>
 {
     var database = provider.GetRequiredService<Database>();
@@ -27,6 +38,8 @@ builder.Services.AddSingleton<BackupService>(provider =>
             ? Path.Combine(Path.GetDirectoryName(database.Path)!, "backups")
             : backupDirectory);
 });
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();
 
 var app = builder.Build();
